@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
 import { tournamentInputSchema } from "@/lib/validations";
 import { logActivity } from "@/lib/activity-log";
+import { canWriteSharedData, tenantWhere } from "@/lib/tenant";
 
 interface Params {
   params: Promise<{ tournamentId: string }>;
@@ -268,6 +269,12 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
         { status: 403 }
       );
     }
+    if (!(await canWriteSharedData(session.user))) {
+      return NextResponse.json(
+        { success: false, error: { code: "FORBIDDEN", message: "この操作は現在このサークルでは利用できません" } },
+        { status: 403 }
+      );
+    }
 
     const { tournamentId } = await params;
     const existing = await prisma.tournament.findUnique({ where: { id: tournamentId } });
@@ -285,8 +292,9 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
     }
 
     // 紐付きイベントの id を控えて、大会削除と一緒に削除する
+    const tw = await tenantWhere();
     const linkedEvents = await prisma.event.findMany({
-      where: { linkedTournamentId: tournamentId },
+      where: { linkedTournamentId: tournamentId, AND: [tw] },
       select: { id: true },
     });
     const linkedEventIds = linkedEvents.map((e) => e.id);
@@ -295,8 +303,13 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
     await prisma.$transaction(async (tx) => {
       // 紐付きイベントを先に削除 (Attendance 等は cascade で消える)
       if (linkedEventIds.length > 0) {
-        await tx.event.deleteMany({ where: { id: { in: linkedEventIds } } });
+        await tx.event.deleteMany({ where: { id: { in: linkedEventIds }, AND: [tw] } });
       }
+      // 他テナントのイベントは消さずに紐付けだけ外す (SQL Server では FK が NoAction のため)
+      await tx.event.updateMany({
+        where: { linkedTournamentId: tournamentId },
+        data: { linkedTournamentId: null },
+      });
       await tx.tournamentResult.deleteMany({ where: { tournamentId } });
       await tx.tournamentClass.deleteMany({ where: { tournamentId } });
       await tx.tournament.delete({ where: { id: tournamentId } });

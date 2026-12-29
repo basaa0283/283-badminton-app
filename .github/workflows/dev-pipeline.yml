@@ -30,7 +30,7 @@ env:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -61,7 +61,7 @@ jobs:
 
   deploy:
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       AZURE_WEBAPP_NAME: dev-283-badminton-app
     steps:
@@ -109,7 +109,7 @@ jobs:
 
   e2e:
     needs: deploy
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -151,7 +151,7 @@ jobs:
   cleanup:
     needs: e2e
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -175,7 +175,7 @@ jobs:
   notify:
     needs: e2e
     if: success()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       # github.event.commits[*].message に各コミットの full body が入っているので、
       # ここから「日本語変更点:」「確認ポイント:」セクションを抽出して

@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { permissions, UserRole } from "@/lib/permissions";
+import { permissions, UserRole, roleRank } from "@/lib/permissions";
 import { logActivity } from "@/lib/activity-log";
-import { deleteUserCascade } from "@/lib/user-delete";
+import { removeUserFromTenant } from "@/lib/user-delete";
+import { getCurrentTenantMembership } from "@/lib/tenant";
 
 // DELETE /api/admin/members/[userId] - メンバー削除
 export async function DELETE(
@@ -32,19 +33,30 @@ export async function DELETE(
     }
 
     const target = await prisma.user.findUnique({ where: { id: userId } });
-    if (!target) {
+    // 他テナントのユーザーは削除できない (存在しない扱い)
+    const { tenantId, membership } = await getCurrentTenantMembership(userId);
+    if (!target || !membership) {
       return NextResponse.json({ success: false, error: { code: "NOT_FOUND" } }, { status: 404 });
     }
+    // プラットフォーム管理者は削除不可。自分と同等以上の権限のメンバーは admin 以外は削除不可
+    if (
+      target.isPlatformAdmin ||
+      (role !== "admin" && roleRank(membership.role) >= roleRank(role))
+    ) {
+      return NextResponse.json(
+        { success: false, error: { code: "FORBIDDEN", message: "このメンバーを削除する権限がありません" } },
+        { status: 403 }
+      );
+    }
 
-    // SQL ServerはonDelete: NoActionのため関連レコードを先に削除（共通ヘルパー）
-    await deleteUserCascade(userId);
+    const removed = await removeUserFromTenant(userId, tenantId);
 
     void logActivity({
       userId: session.user.id,
-      action: target.role === "pending" ? "member.reject" : "member.delete",
+      action: membership.role === "pending" ? "member.reject" : "member.delete",
       entityType: "User",
       entityId: userId,
-      metadata: { targetNickname: target.nickname, previousRole: target.role },
+      metadata: { targetNickname: target.nickname, previousRole: membership.role, removed },
     });
 
     return NextResponse.json({ success: true });

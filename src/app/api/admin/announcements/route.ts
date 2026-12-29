@@ -6,7 +6,7 @@ import { permissions, UserRole } from "@/lib/permissions";
 import { z } from "zod";
 import { logActivity } from "@/lib/activity-log";
 import { dispatchNotificationEmails } from "@/lib/notify-email-dispatch";
-import { getDefaultTenantId, tenantWhere } from "@/lib/tenant";
+import { getCurrentTenantId, tenantWhere } from "@/lib/tenant";
 
 const createSchema = z.object({
   title: z.string().min(1, "タイトルは必須です").max(200, "タイトルは200文字以内"),
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const tenantId = await getDefaultTenantId();
+  const tenantId = await getCurrentTenantId();
   const created = await prisma.announcement.create({
     data: {
       title: parsed.data.title,
@@ -98,7 +98,8 @@ export async function POST(request: NextRequest) {
         // (targetRoles に pending は含まれないが、hold は role と独立なので明示的に弾く)
         const targetUsers = await prisma.user.findMany({
           where: {
-            role: { in: targetRoles },
+            // このテナントの所属者のみ。role は Membership (テナントごと) で判定する
+            memberships: { some: { tenantId, role: { in: targetRoles } } },
             holdAt: null,
           },
           select: { id: true },

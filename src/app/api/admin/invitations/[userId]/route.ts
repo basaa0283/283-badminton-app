@@ -3,7 +3,8 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
-import { getDefaultTenantId, tenantWhere } from "@/lib/tenant";
+import { randomBytes } from "crypto";
+import { getCurrentTenantMembership, tenantWhere } from "@/lib/tenant";
 
 // POST /api/admin/invitations/[userId] - 招待トークン発行（再発行も可）
 export async function POST(
@@ -24,18 +25,26 @@ export async function POST(
     const { userId } = await params;
 
     const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) {
+    const { tenantId, membership } = await getCurrentTenantMembership(userId);
+    if (!user || !membership) {
       return NextResponse.json({ success: false, error: { code: "NOT_FOUND" } }, { status: 404 });
+    }
+    // 招待は LINE 未連携の仮アカウントにだけ発行できる (実ユーザーの乗っ取り防止)
+    if (user.lineId) {
+      return NextResponse.json(
+        { success: false, error: { code: "INVALID", message: "LINE 連携済みのユーザーには招待を発行できません" } },
+        { status: 400 },
+      );
     }
 
     // 既存トークンを削除して新規発行
-    const twDelete = await tenantWhere();
-    await prisma.invitationToken.deleteMany({ where: { userId, AND: [twDelete] } });
+    await prisma.invitationToken.deleteMany({ where: { userId, tenantId } });
 
     const expiresAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000); // 3日間有効
-    const tenantId = await getDefaultTenantId();
+    // URL に載る秘密値なので、推測不能な暗号学的乱数にする (cuid は秘密値向けではない)
+    const token = randomBytes(32).toString("base64url");
     const invitation = await prisma.invitationToken.create({
-      data: { userId, expiresAt, tenantId },
+      data: { userId, expiresAt, tenantId, token },
     });
 
     const baseUrl = process.env.NEXTAUTH_URL || "http://localhost:3000";

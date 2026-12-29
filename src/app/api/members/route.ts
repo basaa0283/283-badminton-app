@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
 import { computeAge } from "@/lib/age";
+import { getCurrentTenantId, tenantMemberWhere } from "@/lib/tenant";
 
 // GET /api/members - メンバー一覧取得（管理者権限のみ）
 export async function GET() {
@@ -26,7 +27,10 @@ export async function GET() {
       );
     }
 
+    // このテナントに所属するユーザーだけ。role はテナントごとの Membership から出す
+    const tenantId = await getCurrentTenantId();
     const users = await prisma.user.findMany({
+      where: tenantMemberWhere(tenantId),
       orderBy: { lastActiveAt: { sort: "desc", nulls: "last" } },
       select: {
         id: true,
@@ -42,6 +46,7 @@ export async function GET() {
         createdAt: true,
         holdAt: true,
         holdMessageSentAt: true,
+        memberships: { where: { tenantId }, select: { role: true } },
       },
     });
 
@@ -50,7 +55,7 @@ export async function GET() {
       id: user.id,
       nickname: user.nickname,
       profileImageUrl: user.profileImageUrl,
-      role: user.role,
+      role: user.memberships[0]?.role ?? "pending",
       gender: user.gender,
       birthdate: user.birthdate,
       age: computeAge(user.birthdate),

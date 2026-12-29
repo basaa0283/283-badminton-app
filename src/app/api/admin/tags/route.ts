@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
 import { logActivity } from "@/lib/activity-log";
+import { canWriteSharedData } from "@/lib/tenant";
 
 // GET /api/admin/tags - メンバータグ一覧 (各タグの付与人数も返す)
 // POST /api/admin/tags - 新規タグ作成
@@ -59,6 +60,12 @@ export async function POST(request: NextRequest) {
     if (!permissions.canAccessAdmin(session.user.role as UserRole)) {
       return NextResponse.json(
         { success: false, error: { code: "FORBIDDEN" } },
+        { status: 403 },
+      );
+    }
+    if (!(await canWriteSharedData(session.user))) {
+      return NextResponse.json(
+        { success: false, error: { code: "FORBIDDEN", message: "この操作は現在このサークルでは利用できません" } },
         { status: 403 },
       );
     }

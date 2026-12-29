@@ -225,14 +225,13 @@ export function makeAuthOptions(lineChannel?: TenantLineChannel): NextAuthOption
           }
         }
 
-        // マルチテナント P3: role は現在テナントの Membership から解決する。
-        // - Membership あり → その role (テナントごとの顔)
-        // - Membership なし + デフォルトテナント (28bad) → User.role にフォールバック
-        //   (PROD の Membership 移行前でも 28ばど ユーザーを締め出さない安全弁)
-        // - Membership なし + 他テナント → pending (未所属 = 承認待ち扱い、権限を漏らさない)
-        let effectiveRole = dbUser.role;
+        // role は現在テナントの Membership だけから解決する。
+        // User.role は全テナント共通の列で、どのテナントの管理者でも書き換えられるため、
+        // 権限の根拠にしてはいけない (他テナントの管理者が 28ばど の admin を作れてしまう)。
+        // Membership が無い・取得に失敗した場合は pending (権限を弱い側に倒す)。
+        let effectiveRole = "pending";
         try {
-          const { getCurrentTenantId, getDefaultTenantId } = await import("./tenant");
+          const { getCurrentTenantId } = await import("./tenant");
           const tenantId = await getCurrentTenantId();
           const membership = await prisma.membership.findUnique({
             where: { userId_tenantId: { userId: dbUser.id, tenantId } },
@@ -240,11 +239,8 @@ export function makeAuthOptions(lineChannel?: TenantLineChannel): NextAuthOption
           });
           if (membership) {
             effectiveRole = membership.role;
-          } else if (tenantId !== (await getDefaultTenantId())) {
-            effectiveRole = "pending";
           }
         } catch (roleErr) {
-          // 解決失敗時は User.role のまま (可用性優先)
           console.error("[session] membership role lookup failed:", roleErr);
         }
         // プラットフォーム管理者は全テナントで admin 扱い。新テナントの初期セットアップ

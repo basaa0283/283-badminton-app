@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
 import { logActivity } from "@/lib/activity-log";
 import { notifyHoldRequest } from "@/lib/line-messaging";
+import { getCurrentTenantMembership } from "@/lib/tenant";
 
 interface Params {
   params: Promise<{ userId: string }>;
@@ -39,7 +40,14 @@ export async function POST(_request: Request, { params }: Params) {
         { status: 404 },
       );
     }
-    if (target.role !== "pending") {
+    const { membership } = await getCurrentTenantMembership(userId);
+    if (!membership) {
+      return NextResponse.json(
+        { success: false, error: { code: "NOT_FOUND" } },
+        { status: 404 },
+      );
+    }
+    if (membership.role !== "pending") {
       return NextResponse.json(
         { success: false, error: { code: "INVALID_STATE", message: "pending ユーザーのみ保留できます" } },
         { status: 400 },
@@ -106,7 +114,8 @@ export async function DELETE(_request: Request, { params }: Params) {
       where: { id: userId },
       select: { id: true, nickname: true, holdAt: true },
     });
-    if (!target) {
+    const { membership: releaseMembership } = await getCurrentTenantMembership(userId);
+    if (!target || !releaseMembership) {
       return NextResponse.json(
         { success: false, error: { code: "NOT_FOUND" } },
         { status: 404 },

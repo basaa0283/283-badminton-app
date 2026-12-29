@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
+import { getCurrentTenantId, tenantMemberWhere } from "@/lib/tenant";
 
 // GET /api/admin/history - 履歴一覧取得
 export async function GET(request: NextRequest) {
@@ -30,17 +31,22 @@ export async function GET(request: NextRequest) {
     const limit = parseInt(searchParams.get("limit") || "50");
     const offset = parseInt(searchParams.get("offset") || "0");
 
-    if (type === "login") {
-      // ログイン履歴（最終操作日時を持つユーザー一覧）
-      const where = userId ? { id: userId } : {};
+    const tenantId = await getCurrentTenantId();
 
-      const users = await prisma.user.findMany({
+    if (type === "login") {
+      // ログイン履歴（最終操作日時を持つユーザー一覧）。このテナントの所属者のみ
+      const where = {
+        ...tenantMemberWhere(tenantId),
+        ...(userId ? { id: userId } : {}),
+      };
+
+      const rows = await prisma.user.findMany({
         where,
         select: {
           id: true,
           nickname: true,
           profileImageUrl: true,
-          role: true,
+          memberships: { where: { tenantId }, select: { role: true } },
           lastActiveAt: true,
           createdAt: true,
         },
@@ -48,6 +54,10 @@ export async function GET(request: NextRequest) {
         take: limit,
         skip: offset,
       });
+      const users = rows.map(({ memberships, ...u }) => ({
+        ...u,
+        role: memberships[0]?.role ?? "pending",
+      }));
 
       const total = await prisma.user.count({ where });
 
@@ -62,13 +72,14 @@ export async function GET(request: NextRequest) {
     } else if (type === "attendance") {
       // 出欠回答履歴
       const where: {
+        tenantId: string;
         userId?: string;
         eventId?: string;
-      } = {};
+      } = { tenantId };
       if (userId) where.userId = userId;
       if (eventId) where.eventId = eventId;
 
-      const histories = await prisma.attendanceHistory.findMany({
+      const rows = await prisma.attendanceHistory.findMany({
         where,
         include: {
           user: {
@@ -76,7 +87,7 @@ export async function GET(request: NextRequest) {
               id: true,
               nickname: true,
               profileImageUrl: true,
-              role: true,
+              memberships: { where: { tenantId }, select: { role: true } },
             },
           },
           event: {
@@ -91,6 +102,11 @@ export async function GET(request: NextRequest) {
         take: limit,
         skip: offset,
       });
+
+      const histories = rows.map(({ user: { memberships, ...user }, ...h }) => ({
+        ...h,
+        user: { ...user, role: memberships[0]?.role ?? "pending" },
+      }));
 
       const total = await prisma.attendanceHistory.count({ where });
 

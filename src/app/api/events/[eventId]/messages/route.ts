@@ -6,7 +6,7 @@ import { permissions, UserRole, meetsRoleThreshold } from "@/lib/permissions";
 import { isEventAnnouncementVisibleTo } from "@/lib/announcement";
 import { logActivity } from "@/lib/activity-log";
 import { dispatchNotificationEmails } from "@/lib/notify-email-dispatch";
-import { getDefaultTenantId, tenantWhere } from "@/lib/tenant";
+import { tenantWhere } from "@/lib/tenant";
 
 interface Params {
   params: Promise<{ eventId: string }>;
@@ -155,15 +155,20 @@ export async function POST(request: NextRequest, { params }: Params) {
         allowedTags: { select: { tagId: true } },
       },
     });
-    const dateStr = event?.eventDate
-      ? new Date(event.eventDate).toLocaleDateString("ja-JP", {
-          month: "numeric",
-          day: "numeric",
-        })
-      : "";
-    const title = event ? `【${dateStr} ${event.title}】` : "【イベントお知らせ】";
+    // 他テナントのイベントに連絡を紐付けたり、その参加者へメールを送らせない
+    if (!event) {
+      return NextResponse.json(
+        { success: false, error: { code: "NOT_FOUND" } },
+        { status: 404 },
+      );
+    }
+    const dateStr = new Date(event.eventDate).toLocaleDateString("ja-JP", {
+      month: "numeric",
+      day: "numeric",
+    });
+    const title = `【${dateStr} ${event.title}】`;
 
-    const tenantId = await getDefaultTenantId();
+    const tenantId = twPost.tenantId;
     const ann = await prisma.announcement.create({
       data: {
         title,
@@ -192,12 +197,12 @@ export async function POST(request: NextRequest, { params }: Params) {
         const { getCurrentTenantInfo } = await import("@/lib/tenant");
         const tenantInfo = await getCurrentTenantInfo();
         const appUrl = process.env.NEXTAUTH_URL ?? "";
-        const subject = `【${tenantInfo.name}】${dateStr} ${event?.title ?? "イベント"} の連絡`;
+        const subject = `【${tenantInfo.name}】${dateStr} ${event.title} の連絡`;
         const emailBody = content + `\n\n詳細: ${appUrl}/${tenantInfo.slug}/events/${eventId}`;
 
-        const allowedTagIds = (event?.allowedTags ?? []).map((t) => t.tagId);
+        const allowedTagIds = event.allowedTags.map((t) => t.tagId);
         const hasTagRestriction = allowedTagIds.length > 0;
-        const minViewRole = event?.minViewRole ?? "visitor";
+        const minViewRole = event.minViewRole;
 
         let recipientUserIds: string[];
 
@@ -210,17 +215,23 @@ export async function POST(request: NextRequest, { params }: Params) {
           recipientUserIds = attendances.map((a) => a.userId);
         } else {
           // attending_or_undecided / all: イベントを閲覧できるユーザーを取得
-          const allUsers = await prisma.user.findMany({
+          const users = await prisma.user.findMany({
             where: {
-              role: { notIn: ["pending"] },
+              memberships: { some: { tenantId, role: { notIn: ["pending"] } } },
               holdAt: null,
             },
             select: {
               id: true,
-              role: true,
+              memberships: { where: { tenantId }, select: { role: true } },
               memberTags: { select: { tagId: true } },
             },
           });
+          // role はこのテナントの Membership のものを使う
+          const allUsers = users.map((u) => ({
+            id: u.id,
+            role: u.memberships[0]?.role ?? "pending",
+            memberTags: u.memberTags,
+          }));
 
           // イベント閲覧可能ユーザーを絞り込む
           const viewableUserIds = allUsers

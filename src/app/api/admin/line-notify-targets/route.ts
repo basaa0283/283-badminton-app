@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
+import { getCurrentTenantId } from "@/lib/tenant";
 
 // GET /api/admin/line-notify-targets
 // 新規イベント作成時の「メンバーに LINE 通知する」をオンにしたとき、
@@ -25,9 +26,11 @@ export async function GET() {
       );
     }
 
+    // events POST の LINE 通知と同じ条件 (このテナントの Membership.role で判定)
+    const tenantId = await getCurrentTenantId();
     const count = await prisma.user.count({
       where: {
-        role: { in: ["member", "subadmin", "admin"] },
+        memberships: { some: { tenantId, role: { in: ["member", "subadmin", "admin"] } } },
         lineId: { not: null },
       },
     });

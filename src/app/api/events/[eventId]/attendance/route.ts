@@ -7,7 +7,7 @@ import { notifyWaitlistPromotion } from "@/lib/line-messaging";
 import { permissions, UserRole, meetsRoleThreshold } from "@/lib/permissions";
 import { logActivity } from "@/lib/activity-log";
 import { addPoints } from "@/lib/points";
-import { getDefaultTenantId, tenantWhere } from "@/lib/tenant";
+import { getCurrentTenantId, tenantWhere } from "@/lib/tenant";
 
 // 12 時間以内のキャンセルか判定する閾値 (12h = 12 * 60 * 60 * 1000 ms)
 const SAME_DAY_THRESHOLD_MS = 12 * 60 * 60 * 1000;
@@ -159,7 +159,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     const declaredClassId =
       finalStatus === "attending" ? parsed.data.declaredTournamentClassId ?? null : null;
 
-    const tenantId = await getDefaultTenantId();
+    const tenantId = await getCurrentTenantId();
     if (existingAttendance) {
       // 更新
       await prisma.attendance.update({

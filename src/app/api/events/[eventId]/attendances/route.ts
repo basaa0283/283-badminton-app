@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
-import { getDefaultTenantId, tenantWhere } from "@/lib/tenant";
+import { getCurrentTenantId, tenantWhere } from "@/lib/tenant";
 import { z } from "zod";
 
 const createSchema = z.object({
@@ -67,7 +67,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     return NextResponse.json({ success: true, data: updated });
   }
 
-  const tenantId = await getDefaultTenantId();
+  const tenantId = await getCurrentTenantId();
   const created = await prisma.attendance.create({
     data: {
       userId: parsed.data.userId,
