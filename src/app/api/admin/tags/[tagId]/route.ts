@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
 import { logActivity } from "@/lib/activity-log";
+import { canWriteSharedData } from "@/lib/tenant";
 
 interface Params {
   params: Promise<{ tagId: string }>;
@@ -17,6 +18,14 @@ async function authorize() {
   if (!session?.user) return { error: NextResponse.json({ success: false, error: { code: "UNAUTHORIZED" } }, { status: 401 }) };
   if (!permissions.canAccessAdmin(session.user.role as UserRole)) {
     return { error: NextResponse.json({ success: false, error: { code: "FORBIDDEN" } }, { status: 403 }) };
+  }
+  if (!(await canWriteSharedData(session.user))) {
+    return {
+      error: NextResponse.json(
+        { success: false, error: { code: "FORBIDDEN", message: "この操作は現在このサークルでは利用できません" } },
+        { status: 403 },
+      ),
+    };
   }
   return { session };
 }

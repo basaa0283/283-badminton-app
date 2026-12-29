@@ -75,6 +75,38 @@ export async function tenantWhere(): Promise<{ tenantId: string }> {
   return { tenantId };
 }
 
+// User を「指定テナントに所属するユーザー」に絞る where 断片。
+// User テーブルは全テナント共通なので、User を読む・選ぶクエリには必ず合成すること。
+export function tenantMemberWhere(tenantId: string): {
+  memberships: { some: { tenantId: string } };
+} {
+  return { memberships: { some: { tenantId } } };
+}
+
+// 指定ユーザーの、現在テナントでの所属情報。所属していなければ null。
+// 他テナントのユーザーを操作させないため、メンバーを読み書きする API の
+// 冒頭で必ず確認する。
+export async function getCurrentTenantMembership(userId: string) {
+  const tenantId = await getCurrentTenantId();
+  const membership = await prisma.membership.findUnique({
+    where: { userId_tenantId: { userId, tenantId } },
+  });
+  return { tenantId, membership };
+}
+
+// 現在のリクエストがデフォルトテナント (28bad) のものか。
+export async function isDefaultTenantRequest(): Promise<boolean> {
+  return (await getCurrentTenantId()) === (await getDefaultTenantId());
+}
+
+// SystemSetting (主キーが key のまま)・MemberTag・Tournament はまだ全テナント共通なので、
+// 他テナントの管理者に 28ばど の設定・タグ・大会を書き換えさせないよう、書き込みを
+// デフォルトテナントのリクエストか platform admin に限る。テナント別化までの暫定措置。
+export async function canWriteSharedData(user: { isPlatformAdmin?: boolean }): Promise<boolean> {
+  if (user.isPlatformAdmin) return true;
+  return isDefaultTenantRequest();
+}
+
 // 現在のリクエストのテナント情報 (メールの件名・リンク URL 生成用)。
 // メール内リンクは必ず slug 付き URL にすること (slug 無し URL はデフォルト
 // テナントへリダイレクトされるため、他テナントのユーザーには 404 になる)。

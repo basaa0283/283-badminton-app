@@ -154,7 +154,7 @@ export async function GET(request: NextRequest, { params }: Params) {
     if (canViewExpenses) {
       try {
         applicablePrice = await prisma.shuttlePrice.findFirst({
-          where: { effectiveFrom: { lte: event.eventDate } },
+          where: { effectiveFrom: { lte: event.eventDate }, AND: [tw] },
           orderBy: { effectiveFrom: "desc" },
         });
       } catch (err) {
@@ -432,14 +432,23 @@ export async function PUT(request: NextRequest, { params }: Params) {
           const hasTagRestriction = allowedTagIds.length > 0;
 
           // pending / hold 中のユーザーは通知対象から除外
-          const allUsers = await prisma.user.findMany({
-            where: { role: { notIn: ["pending"] }, holdAt: null },
+          const users = await prisma.user.findMany({
+            where: {
+              memberships: { some: { tenantId: tw.tenantId, role: { notIn: ["pending"] } } },
+              holdAt: null,
+            },
             select: {
               id: true,
-              role: true,
+              memberships: { where: { tenantId: tw.tenantId }, select: { role: true } },
               memberTags: { select: { tagId: true } },
             },
           });
+          // role はこのテナントの Membership のものを使う
+          const allUsers = users.map((u) => ({
+            id: u.id,
+            role: u.memberships[0]?.role ?? "pending",
+            memberTags: u.memberTags,
+          }));
 
           const targetUserIds = allUsers
             .filter((u) => {

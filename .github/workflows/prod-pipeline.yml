@@ -21,7 +21,7 @@ env:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -52,7 +52,7 @@ jobs:
 
   deploy:
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       AZURE_WEBAPP_NAME: prod-283-badminton-app
     steps:
@@ -98,7 +98,7 @@ jobs:
 
   release:
     needs: deploy
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -128,7 +128,7 @@ jobs:
   notify:
     needs: release
     if: success()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       # github.event.commits[*].message から日本語サマリーを抽出する。
       # 仕組みは dev-pipeline.yml と同じ。

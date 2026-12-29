@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
-import { getDefaultTenantId } from "@/lib/tenant";
+import { getCurrentTenantId, canWriteSharedData } from "@/lib/tenant";
 
 const BOOLEAN_KEYS = ["notifyReminderEnabled", "notifyWaitlistEnabled"] as const;
 const STRING_KEYS = [
@@ -70,9 +70,15 @@ export async function PUT(request: NextRequest) {
     if (!permissions.canAccessAdmin(session.user.role as UserRole)) {
       return NextResponse.json({ success: false, error: { code: "FORBIDDEN" } }, { status: 403 });
     }
+    if (!(await canWriteSharedData(session.user))) {
+      return NextResponse.json(
+        { success: false, error: { code: "FORBIDDEN", message: "この操作は現在このサークルでは利用できません" } },
+        { status: 403 }
+      );
+    }
 
     const body = await request.json();
-    const tenantId = await getDefaultTenantId();
+    const tenantId = await getCurrentTenantId();
 
     for (const key of BOOLEAN_KEYS) {
       if (typeof body[key] === "boolean") {

@@ -4,7 +4,8 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
 import { logActivity } from "@/lib/activity-log";
-import { deleteUserCascade } from "@/lib/user-delete";
+import { removeUserFromTenant } from "@/lib/user-delete";
+import { getCurrentTenantId } from "@/lib/tenant";
 
 // POST /api/admin/members/cleanup-held
 // 60 日以上保留中の pending ユーザーを削除する。
@@ -31,14 +32,19 @@ export async function POST() {
     const cutoff = new Date();
     cutoff.setUTCDate(cutoff.getUTCDate() - HOLD_LIMIT_DAYS);
 
+    // このテナントで承認待ち (pending) のまま保留されているユーザーだけを対象にする
+    const tenantId = await getCurrentTenantId();
     const targets = await prisma.user.findMany({
-      where: { role: "pending", holdAt: { lt: cutoff } },
+      where: {
+        holdAt: { lt: cutoff },
+        memberships: { some: { tenantId, role: "pending" } },
+      },
       select: { id: true, nickname: true, holdAt: true },
     });
 
     for (const t of targets) {
       try {
-        await deleteUserCascade(t.id);
+        await removeUserFromTenant(t.id, tenantId);
         void logActivity({
           userId: session.user.id,
           action: "member.auto_reject",

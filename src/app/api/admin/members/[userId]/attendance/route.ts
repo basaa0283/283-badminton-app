@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
 import { z } from "zod";
 import { notifyWaitlistPromotion } from "@/lib/line-messaging";
-import { getDefaultTenantId, tenantWhere } from "@/lib/tenant";
+import { getCurrentTenantMembership, tenantWhere } from "@/lib/tenant";
 
 const proxyAttendanceSchema = z.object({
   eventId: z.string().min(1),
@@ -28,9 +28,14 @@ export async function GET(
     }
 
     const { userId } = await params;
+    // 他テナントのユーザーの出欠を見せない・操作させない
+    const { tenantId, membership } = await getCurrentTenantMembership(userId);
+    if (!membership) {
+      return NextResponse.json({ success: false, error: { code: "NOT_FOUND" } }, { status: 404 });
+    }
 
     const events = await prisma.event.findMany({
-      where: { eventDate: { gte: new Date() } },
+      where: { eventDate: { gte: new Date() }, tenantId },
       orderBy: { eventDate: "asc" },
       take: 10,
       include: {
@@ -77,6 +82,11 @@ export async function POST(
     }
 
     const { userId } = await params;
+    // 他テナントのユーザーの出欠を見せない・操作させない
+    const { tenantId, membership } = await getCurrentTenantMembership(userId);
+    if (!membership) {
+      return NextResponse.json({ success: false, error: { code: "NOT_FOUND" } }, { status: 404 });
+    }
     const body = await request.json();
     const parsed = proxyAttendanceSchema.safeParse(body);
     if (!parsed.success) {
@@ -88,8 +98,8 @@ export async function POST(
 
     const { eventId, status } = parsed.data;
 
-    const event = await prisma.event.findUnique({
-      where: { id: eventId },
+    const event = await prisma.event.findFirst({
+      where: { id: eventId, tenantId },
       include: { attendances: { where: { status: "attending" } } },
     });
     if (!event) {
@@ -122,7 +132,6 @@ export async function POST(
       }
     }
 
-    const tenantId = await getDefaultTenantId();
     if (existing) {
       await prisma.attendance.update({
         where: { id: existing.id },
@@ -180,7 +189,7 @@ async function promoteFromWaitlist(eventId: string, capacity: number | null): Pr
   });
 
   if (nextInLine.user.lineId) {
-    const event = await prisma.event.findUnique({ where: { id: eventId } });
+    const event = await prisma.event.findFirst({ where: { id: eventId, AND: [tw] } });
     if (event) {
       notifyWaitlistPromotion({
         lineId: nextInLine.user.lineId,

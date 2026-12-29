@@ -83,6 +83,13 @@ async function main() {
       console.log(`[cleanup] User deleted: ${users.count}`);
     }
 
+    // 5) テナント分離の e2e が作ったテナント (slug が "e2e-" で始まる) を削除。
+    //    所属 (Membership) は Tenant の削除に連動して消える
+    const tenants = await prisma.tenant.deleteMany({
+      where: { slug: { startsWith: "e2e-" } },
+    });
+    console.log(`[cleanup] Tenant deleted: ${tenants.count}`);
+
     console.log("[cleanup] done.");
   } finally {
     await prisma.$disconnect();

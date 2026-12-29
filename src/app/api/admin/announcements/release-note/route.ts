@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
-import { getDefaultTenantId } from "@/lib/tenant";
+import { getCurrentTenantId, canWriteSharedData } from "@/lib/tenant";
 import pkg from "../../../../../../package.json";
 
 const LAST_ANNOUNCED_KEY = "lastAnnouncedReleaseVersion";
@@ -60,6 +60,12 @@ export async function POST() {
       { status: 403 },
     );
   }
+  if (!(await canWriteSharedData(session.user))) {
+    return NextResponse.json(
+      { success: false, error: { code: "FORBIDDEN", message: "この操作は現在このサークルでは利用できません" } },
+      { status: 403 },
+    );
+  }
 
   const version = pkg.version;
   const existing = await prisma.systemSetting.findUnique({
@@ -83,7 +89,7 @@ export async function POST() {
     `不具合修正や機能改善を含むアップデートを反映しました。\n` +
     `詳細は「更新履歴」からご確認ください。`;
 
-  const tenantId = await getDefaultTenantId();
+  const tenantId = await getCurrentTenantId();
   const announcement = await prisma.announcement.create({
     data: {
       title,

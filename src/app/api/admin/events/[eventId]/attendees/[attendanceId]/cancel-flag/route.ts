@@ -4,7 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
 import { addPoints } from "@/lib/points";
-import { getDefaultTenantId, tenantWhere } from "@/lib/tenant";
+import { getCurrentTenantId, tenantWhere } from "@/lib/tenant";
 
 interface Params {
   params: Promise<{ eventId: string; attendanceId: string }>;
@@ -100,7 +100,7 @@ export async function PUT(request: NextRequest, { params }: Params) {
     });
 
     // AttendanceHistory にも残す (管理者操作ログ的に)
-    const tenantId = await getDefaultTenantId();
+    const tenantId = await getCurrentTenantId();
     await prisma.attendanceHistory.create({
       data: {
         userId: attendance.userId,

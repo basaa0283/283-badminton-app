@@ -6,6 +6,27 @@ import { prisma } from "./prisma";
 // あるため (過去の削除漏れ)、User を参照する子テーブルは全て明示削除する方針。
 // 注: Tournament / TournamentResult を持つユーザーの削除は FK エラーで失敗するが、
 // それは「成績データを持つメンバーは削除でなく無効化すべき」という意図的な制約として残す。
+// テナントの管理画面からの「メンバー削除」。他テナントにも所属しているユーザーは、
+// User 本体を消さずにこのテナントの所属 (Membership) だけを外す。
+// どこにも所属が残らない場合だけ User ごと削除する。
+// 戻り値: "membership" = 所属だけ外した / "user" = ユーザーごと削除した
+export async function removeUserFromTenant(
+  userId: string,
+  tenantId: string,
+): Promise<"membership" | "user"> {
+  const otherMemberships = await prisma.membership.count({
+    where: { userId, tenantId: { not: tenantId } },
+  });
+  if (otherMemberships > 0) {
+    await prisma.membership.delete({
+      where: { userId_tenantId: { userId, tenantId } },
+    });
+    return "membership";
+  }
+  await deleteUserCascade(userId);
+  return "user";
+}
+
 export async function deleteUserCascade(userId: string): Promise<void> {
   await prisma.$transaction([
     prisma.pointTransaction.deleteMany({ where: { userId } }),

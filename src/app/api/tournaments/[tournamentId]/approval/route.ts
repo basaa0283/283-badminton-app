@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
 import { tournamentApprovalSchema } from "@/lib/validations";
 import { logActivity } from "@/lib/activity-log";
+import { canWriteSharedData } from "@/lib/tenant";
 
 interface Params {
   params: Promise<{ tournamentId: string }>;
@@ -27,6 +28,12 @@ export async function PUT(request: NextRequest, { params }: Params) {
     if (!permissions.canApproveTournaments(role)) {
       return NextResponse.json(
         { success: false, error: { code: "FORBIDDEN" } },
+        { status: 403 }
+      );
+    }
+    if (!(await canWriteSharedData(session.user))) {
+      return NextResponse.json(
+        { success: false, error: { code: "FORBIDDEN", message: "この操作は現在このサークルでは利用できません" } },
         { status: 403 }
       );
     }

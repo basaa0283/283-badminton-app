@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
+import { getCurrentTenantId } from "@/lib/tenant";
 
 // GET /api/admin/alerts - 管理者ホームに出すアラート用集計
 // 軽量に keep。今は承認待ち件数のみ。
@@ -24,9 +25,12 @@ export async function GET() {
     }
 
     // 保留中 (holdAt != null) は別バケツでカウントし、TOP バナーには出さない。
+    // 承認待ちは「このテナントでの Membership.role が pending」の人
+    const tenantId = await getCurrentTenantId();
+    const pendingInTenant = { memberships: { some: { tenantId, role: "pending" } } };
     const [pendingCount, heldCount] = await Promise.all([
-      prisma.user.count({ where: { role: "pending", holdAt: null } }),
-      prisma.user.count({ where: { role: "pending", holdAt: { not: null } } }),
+      prisma.user.count({ where: { ...pendingInTenant, holdAt: null } }),
+      prisma.user.count({ where: { ...pendingInTenant, holdAt: { not: null } } }),
     ]);
 
     return NextResponse.json({

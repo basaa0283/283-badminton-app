@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
+import { tenantWhere } from "@/lib/tenant";
 
 // GET /api/admin/expense-report - 経費レポート（過去イベントの収支一覧）
 // shuttleCost は「個数 × イベント日時点の適用単価」で都度算出。
@@ -18,8 +19,9 @@ export async function GET() {
       return NextResponse.json({ success: false, error: { code: "FORBIDDEN" } }, { status: 403 });
     }
 
+    const tw = await tenantWhere();
     const events = await prisma.event.findMany({
-      where: { eventDate: { lt: new Date() } },
+      where: { eventDate: { lt: new Date() }, AND: [tw] },
       orderBy: { eventDate: "desc" },
       take: 50,
       include: {
@@ -30,10 +32,11 @@ export async function GET() {
       },
     });
 
-    // ShuttlePrice は全件読み込み (テーブル未マイグレーション等の障害には備える)
+    // ShuttlePrice はこのテナント分を全件読み込み (テーブル未マイグレーション等の障害には備える)
     let prices: { effectiveFrom: Date; casePrice: number; shuttlesPerCase: number }[] = [];
     try {
       prices = await prisma.shuttlePrice.findMany({
+        where: tw,
         orderBy: { effectiveFrom: "desc" },
         select: { effectiveFrom: true, casePrice: true, shuttlesPerCase: true },
       });

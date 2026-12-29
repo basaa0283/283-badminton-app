@@ -15,6 +15,11 @@ const ROLE_HIERARCHY: Record<UserRole, number> = {
   admin: 4,
 };
 
+// ロールの上下比較用。不明な文字列は pending 扱い (最も弱い側に倒す)。
+export function roleRank(role: string): number {
+  return ROLE_HIERARCHY[role as UserRole] ?? ROLE_HIERARCHY.pending;
+}
+
 export const permissions = {
   // イベント権限
   canCreateEvent: (role: UserRole) => ROLE_HIERARCHY[role] >= ROLE_HIERARCHY.subadmin,

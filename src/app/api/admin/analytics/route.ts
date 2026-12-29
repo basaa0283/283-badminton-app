@@ -171,8 +171,10 @@ export async function GET() {
       },
     });
 
-    const audienceCounts = await prisma.user.groupBy({
+    // 対象人数はこのテナントの所属者を Membership.role (テナントごとの権限) で数える
+    const audienceCounts = await prisma.membership.groupBy({
       by: ["role"],
+      where: tw,
       _count: { _all: true },
     });
     const memberCount =

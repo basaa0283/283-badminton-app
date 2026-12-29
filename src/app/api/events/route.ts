@@ -9,7 +9,7 @@ import { logActivity } from "@/lib/activity-log";
 import { formatInTimeZone } from "date-fns-tz";
 import { ja } from "date-fns/locale";
 import { dispatchNotificationEmails } from "@/lib/notify-email-dispatch";
-import { getDefaultTenantId, tenantWhere } from "@/lib/tenant";
+import { getCurrentTenantId, tenantWhere } from "@/lib/tenant";
 
 // GET /api/events - イベント一覧取得
 export async function GET(request: NextRequest) {
@@ -247,7 +247,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const tenantId = await getDefaultTenantId();
+    const tenantId = await getCurrentTenantId();
     const event = await prisma.event.create({
       data: {
         title: parsed.data.title,
@@ -289,9 +289,10 @@ export async function POST(request: NextRequest) {
     const isDraft = event.status === "draft";
 
     if (!isDraft && parsed.data.notifyMembers) {
+      // 宛先はこのテナントの所属者。role は Membership (テナントごと) で判定する
       const members = await prisma.user.findMany({
         where: {
-          role: { in: ["member", "subadmin", "admin"] },
+          memberships: { some: { tenantId, role: { in: ["member", "subadmin", "admin"] } } },
           lineId: { not: null },
         },
         select: { lineId: true },
@@ -347,17 +348,23 @@ export async function POST(request: NextRequest) {
       void (async () => {
         try {
           // 対象ユーザーを取得: pending / hold 中は除外 (minViewRole 閾値・タグ限定は下で判定)
-          const allUsers = await prisma.user.findMany({
+          const users = await prisma.user.findMany({
             where: {
-              role: { notIn: ["pending"] },
+              memberships: { some: { tenantId, role: { notIn: ["pending"] } } },
               holdAt: null,
             },
             select: {
               id: true,
-              role: true,
+              memberships: { where: { tenantId }, select: { role: true } },
               memberTags: { select: { tagId: true } },
             },
           });
+          // role はこのテナントの Membership のものを使う
+          const allUsers = users.map((u) => ({
+            id: u.id,
+            role: u.memberships[0]?.role ?? "pending",
+            memberTags: u.memberTags,
+          }));
 
           const allowedTagIds = parsed.data.allowedTagIds ?? [];
           const hasTagRestriction = allowedTagIds.length > 0;

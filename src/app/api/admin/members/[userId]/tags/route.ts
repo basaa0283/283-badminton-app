@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
 import { logActivity } from "@/lib/activity-log";
+import { canWriteSharedData, getCurrentTenantMembership } from "@/lib/tenant";
 
 interface Params {
   params: Promise<{ userId: string }>;
@@ -28,7 +29,20 @@ export async function PUT(request: NextRequest, { params }: Params) {
         { status: 403 },
       );
     }
+    if (!(await canWriteSharedData(session.user))) {
+      return NextResponse.json(
+        { success: false, error: { code: "FORBIDDEN", message: "この操作は現在このサークルでは利用できません" } },
+        { status: 403 },
+      );
+    }
     const { userId } = await params;
+    const { membership } = await getCurrentTenantMembership(userId);
+    if (!membership) {
+      return NextResponse.json(
+        { success: false, error: { code: "NOT_FOUND" } },
+        { status: 404 },
+      );
+    }
     const body = await request.json();
     const tagIds = Array.isArray(body?.tagIds)
       ? (body.tagIds as unknown[]).filter((s): s is string => typeof s === "string")

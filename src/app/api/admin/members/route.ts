@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { permissions, UserRole } from "@/lib/permissions";
 import { z } from "zod";
+import { getCurrentTenantId } from "@/lib/tenant";
 
 const createProvisionalMemberSchema = z.object({
   nickname: z.string().min(1, "ニックネームは必須です").max(50),
@@ -38,6 +39,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const tenantId = await getCurrentTenantId();
     const user = await prisma.user.create({
       data: {
         nickname: parsed.data.nickname,
@@ -49,6 +51,19 @@ export async function POST(request: NextRequest) {
         skillLevel: parsed.data.skillLevel ?? null,
         adminNote: parsed.data.adminNote ?? null,
         role: "visitor",
+        // 仮アカウントは作成したテナントに所属させる (権限は Membership で判定するため)
+        memberships: {
+          create: {
+            tenantId,
+            role: "visitor",
+            nickname: parsed.data.nickname,
+            gender: parsed.data.gender ?? null,
+            birthdate: parsed.data.birthdate ? new Date(parsed.data.birthdate) : null,
+            comment: parsed.data.comment ?? null,
+            skillLevel: parsed.data.skillLevel ?? null,
+            adminNote: parsed.data.adminNote ?? null,
+          },
+        },
       },
       select: {
         id: true,
