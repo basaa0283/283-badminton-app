@@ -25,8 +25,19 @@ concurrency:
   group: dev-pipeline
   cancel-in-progress: false
 
+# id-token: DB のファイアウォール操作で Azure に OIDC ログインするため
+permissions:
+  contents: read
+  id-token: write
+
 env:
   NODE_VERSION: '22.x'
+  # scripts/ci/sql-firewall.mjs 用 (ランナーの IP を一時的に DB へ許可する)
+  AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_DEV }}
+  AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+  AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  SQL_RESOURCE_GROUP: 283-badminton-app
+  SQL_SERVER_NAME: dev-283-badminton-app
 
 jobs:
   test:
@@ -75,6 +86,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # ランナーは Azure 以外 (AWS 等) で動くこともあるため、実行中だけ IP を DB に許可する
+      - name: Allow runner IP on DB firewall
+        run: node scripts/ci/sql-firewall.mjs open
+
       - name: Setup Prisma for SQL Server
         run: |
           cp prisma/schema.sqlserver.prisma prisma/schema.prisma
@@ -107,10 +122,15 @@ jobs:
           publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
           package: .
 
+      - name: Remove runner IP from DB firewall
+        if: always()
+        run: node scripts/ci/sql-firewall.mjs close
+
   e2e:
     needs: deploy
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # 米国のランナーから日本の DEV DB へ接続するため遅い。余裕を持たせる
+    timeout-minutes: 30
     # ブラウザと依存ライブラリ入りの公式イメージで動かす。
     # `playwright install --with-deps` は apt のミラーが遅いと 20 分を超えて止まるため。
     # タグは package-lock.json の @playwright/test のバージョンと揃えること。
@@ -126,6 +146,10 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # ランナーは Azure 以外 (AWS 等) で動くこともあるため、実行中だけ IP を DB に許可する
+      - name: Allow runner IP on DB firewall
+        run: node scripts/ci/sql-firewall.mjs open
 
       - name: Generate Prisma Client (SQL Server schema)
         run: npx prisma generate --schema=prisma/schema.sqlserver.prisma
@@ -147,6 +171,10 @@ jobs:
           path: playwright-report/
           retention-days: 14
 
+      - name: Remove runner IP from DB firewall
+        if: always()
+        run: node scripts/ci/sql-firewall.mjs close
+
   # E2E が DEV DB に残した残骸データを掃除する。
   # e2e の成否に関わらず必ず走らせる (途中失敗時のほうが残骸が多いため)。
   # notify とは独立。cleanup の失敗は通知の成否に影響しない。
@@ -165,6 +193,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # ランナーは Azure 以外 (AWS 等) で動くこともあるため、実行中だけ IP を DB に許可する
+      - name: Allow runner IP on DB firewall
+        run: node scripts/ci/sql-firewall.mjs open
+
       - name: Generate Prisma Client (SQL Server schema)
         run: npx prisma generate --schema=prisma/schema.sqlserver.prisma
 
@@ -173,6 +205,10 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ALLOW_CLEANUP: "1"
         run: npx tsx scripts/e2e-cleanup.ts
+
+      - name: Remove runner IP from DB firewall
+        if: always()
+        run: node scripts/ci/sql-firewall.mjs close
 
   notify:
     needs: e2e
